@@ -25,7 +25,8 @@ namespace sresample {
         };
 
         // At the points X[idx[i]] + disp[3 idx[i] + d] (all nnodes nodes when idx is null; disp, AoS with
-        // three components, may be null), summed in real_t: the gap -sdf / |grad sdf| and the unit normal
+        // three components, may be null), summed in real_t: the gap -sdf / |grad sdf|, which deep inside
+        // a distance is -sdf itself (gap_at), and the unit normal
         // grad sdf / |grad sdf| (3 rows), entry i for point i. Outside the grid the gap is
         // SFEM_SDF_UNREACHABLE and the normal zero.
         // The obstacle's curvature at the same points: (H - n m^T - m n^T) / |grad sdf|, H the Hessian of

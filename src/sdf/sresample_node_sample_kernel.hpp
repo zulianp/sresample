@@ -13,10 +13,31 @@
 namespace sresample {
     namespace sdf {
 
+        // The gap at p, where the B-spline is s, its gradient of length q > 0 and unit direction n. From close by it is -s / q,
+        // the way to the surface whatever the field's scale and the spline's smoothing. Deep inside, halfway between two
+        // faces of the obstacle, the gradient of a distance vanishes and next to that the spline overshoots: a node that
+        // moves by a cell there would come out many times deeper. The gap is the distance -s itself then, which changes by no
+        // more than the node moves. A height above a surface has q >= 1 and is no distance: its slope stays where the field
+        // at the end of the way confirms it, or the way ends off the grid and nothing contradicts it. From a quarter of a
+        // cell inside, which contact keeps, to a whole one the one goes over to the other.
+        template <typename TReal, typename TGeom, typename TGrid>
+        SRESAMPLE_HOST_DEVICE SRESAMPLE_INLINE TReal
+        gap_at(const BSplineGrid<TGeom, TGrid> &grid, const TReal p[3], const TReal n[3], const TReal s, const TReal q) {
+            const TReal depth = s / grid.delta[0];
+            if (!(depth > TReal(0.25))) return -s / q;
+            TReal       slope = q > 1 ? q : TReal(1), end, g[3], H[6];
+            const TReal way   = s / slope;
+            if (sample<0>(grid, p[0] - way * n[0], p[1] - way * n[1], p[2] - way * n[2], &end, g, H)) {
+                slope = s - end > way ? (s - end) / way : TReal(1);
+            }
+            const TReal t = depth < 1 ? (depth - TReal(0.25)) / TReal(0.75) : TReal(1);
+            return -s / (q + t * (slope - q));
+        }
+
         // The ORDER-th derivatives of the B-spline s at the points X[node] + disp[3 node + d], for
         // node = idx[i] (i when idx is null; disp may be null), summed in real_t. Writes entry i of
         // whichever outputs are given:
-        //   gap        -s, with ORDER >= 1 -s / |grad s|
+        //   gap        -s, with ORDER >= 1 gap_at: -s / |grad s| near the surface
         //   normals    grad s / |grad s|                              (ORDER >= 1, 3 rows)
         //   curvature  (H - n m^T - m n^T) / |grad s|, m = H n        (ORDER >= 2, 6 rows)
         // Outside the grid the gap is SFEM_SDF_UNREACHABLE and the normal and curvature are zero; so
@@ -60,7 +81,7 @@ namespace sresample {
             }
 
             const TReal nn[3] = {g[0] / q, g[1] / q, g[2] / q};
-            if (out.gap) out.gap[i] = -s / q;
+            if (out.gap) out.gap[i] = gap_at<TReal>(grid, p, nn, s, q);
             if (out.normals[0]) {
                 for (int d = 0; d < 3; ++d) out.normals[d][i] = nn[d];
             }

@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "sresample_bspline.hpp"
-#include "sresample_node_sample.hpp"
+#include "sresample_node_sample_kernel.hpp"
 #include "sresample_test.hpp"
 
 using namespace sresample;
@@ -417,12 +417,66 @@ int test_nodal_curvature() {
             double          p[3], f, gr[3];
             for (int d = 0; d < 3; ++d) p[d] = (double)X[d * nn + b] + disp[b * 3 + d];
             SRESAMPLE_TEST_ASSERT(s.sample<1>(p[0], p[1], p[2], &f, gr, nullptr));
-            SRESAMPLE_TEST_APPROXEQ(ga[1], -f / std::sqrt(gr[0] * gr[0] + gr[1] * gr[1] + gr[2] * gr[2]), 1e-15);
+            const double q = std::sqrt(gr[0] * gr[0] + gr[1] * gr[1] + gr[2] * gr[2]);
+            const double u[3] = {gr[0] / q, gr[1] / q, gr[2] / q};
+            SRESAMPLE_TEST_APPROXEQ(ga[1], sdf::gap_at(s.grid, p, u, f, q), 1e-15);
         }
 
         SRESAMPLE_TEST_EQ(ga[0], double(sdf::unreachable));
         for (int d = 0; d < 3; ++d) SRESAMPLE_TEST_EQ(na[d][0], 0.);
         for (int c = 0; c < 6; ++c) SRESAMPLE_TEST_EQ(Ca[c][0], 0.);
+    }
+    return 0;
+}
+
+// The gap inside an obstacle. A wall of half-thickness w about x = 1/2 has a ridge in its middle, where
+// the gradient of the distance vanishes: the gap is the depth there, too, to half a cell, and changes by
+// about what a node moves. For the height above a tilted plane it is the way to the plane at any depth.
+int test_gap_inside() {
+    const ptrdiff_t n = 65;
+    const double    h = 1. / (n - 1), w = 0.2, at = 0.5 + 0.3 * h;
+    const Sampled   wall([=](const double x, const double, const double) { return w - std::abs(x - at); }, n);
+
+    const ptrdiff_t     np = 2001;
+    std::vector<double> p(3 * np), gap(np);
+    Rows                normals(3, np);
+    const double        step = 0.5 / (np - 1);
+    for (ptrdiff_t i = 0; i < np; ++i) {
+        p[i * 3] = 0.25 + i * step;
+        p[i * 3 + 1] = p[i * 3 + 2] = 0.5;
+    }
+    sample_points(wall, np, p.data(), gap.data(), normals.ptr(), nullptr);
+    double error = 0, slope = 0;
+    for (ptrdiff_t i = 0; i < np; ++i) {
+        error = std::max(error, std::abs(gap[i] + w - std::abs(p[i * 3] - at)));
+        // On the ridge the way out turns to the other face.
+        const bool same_way = i > 0 && normals.ptr()[0][i] * normals.ptr()[0][i - 1] > 0;
+        if (same_way) slope = std::max(slope, std::abs(gap[i] - gap[i - 1]) / step);
+    }
+    printf("wall: gap off the depth by %g cells, changes by up to %g of a move\n", error / h, slope);
+    SRESAMPLE_TEST_ASSERT(error < 0.5 * h);
+    SRESAMPLE_TEST_ASSERT(slope < 1.5);
+
+    // A height above a tilted plane, of slope q: the way to the plane at any depth.
+    for (const double q : {1., 1.005, 2.}) {
+        const Sampled height([=](const double x, const double y, const double) { return q * (0.6 * x + 0.8 * y - 0.7); }, n);
+        for (ptrdiff_t i = 0; i < np; ++i) p[i * 3] = p[i * 3 + 1] = 0.25 + i * step;
+        sample_points(height, np, p.data(), gap.data(), normals.ptr(), nullptr);
+        double off = 0;
+        for (ptrdiff_t i = 0; i < np; ++i) off = std::max(off, std::abs(gap[i] + 1.4 * p[i * 3] - 0.7));
+        printf("height of slope %g: gap off the way to the plane by %g\n", q, off);
+        SRESAMPLE_TEST_ASSERT(off < 1e-5);
+
+        // Next to the grid's side, off which the way ends.
+        for (ptrdiff_t i = 0; i < np; ++i) {
+            p[i * 3]     = 0.2 * i * step;
+            p[i * 3 + 1] = 0.95;
+        }
+        sample_points(height, np, p.data(), gap.data(), normals.ptr(), nullptr);
+        off = 0;
+        for (ptrdiff_t i = 0; i < np; ++i) off = std::max(off, std::abs(gap[i] + 0.6 * p[i * 3] + 0.06));
+        printf("height of slope %g, by the side: gap off the way to the plane by %g\n", q, off);
+        SRESAMPLE_TEST_ASSERT(off < 1e-5);
     }
     return 0;
 }
@@ -434,5 +488,6 @@ int main() {
     SRESAMPLE_RUN_TEST(test_continuous_across_cells);
     SRESAMPLE_RUN_TEST(test_outside_is_reported);
     SRESAMPLE_RUN_TEST(test_nodal_curvature);
+    SRESAMPLE_RUN_TEST(test_gap_inside);
     return err ? 1 : 0;
 }
