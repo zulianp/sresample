@@ -18,17 +18,17 @@ namespace sresample {
         // faces of the obstacle, the gradient of a distance vanishes and next to that the spline overshoots: a node that
         // moves by a cell there would come out many times deeper. The gap is the distance -s itself then, which changes by no
         // more than the node moves. A height above a surface has q >= 1 and is no distance: its slope stays where the field
-        // at the end of the way confirms it. From a quarter of a cell inside, which contact keeps, to a whole one the
-        // one goes over to the other.
+        // at the end of the way confirms it, or the way ends off the grid and nothing contradicts it. From a quarter of a
+        // cell inside, which contact keeps, to a whole one the one goes over to the other.
         template <typename TReal, typename TGeom, typename TGrid>
         SRESAMPLE_HOST_DEVICE SRESAMPLE_INLINE TReal
         gap_at(const BSplineGrid<TGeom, TGrid> &grid, const TReal p[3], const TReal n[3], const TReal s, const TReal q) {
             const TReal depth = s / grid.delta[0];
             if (!(depth > TReal(0.25))) return -s / q;
-            const TReal way   = q > 1 ? s / q : s;
-            TReal       slope = 1, end, g[3], H[6];
-            if (sample<0>(grid, p[0] - way * n[0], p[1] - way * n[1], p[2] - way * n[2], &end, g, H) && s - end > way) {
-                slope = (s - end) / way;
+            TReal       slope = q > 1 ? q : TReal(1), end, g[3], H[6];
+            const TReal way   = s / slope;
+            if (sample<0>(grid, p[0] - way * n[0], p[1] - way * n[1], p[2] - way * n[2], &end, g, H)) {
+                slope = s - end > way ? (s - end) / way : TReal(1);
             }
             const TReal t = depth < 1 ? (depth - TReal(0.25)) / TReal(0.75) : TReal(1);
             return -s / (q + t * (slope - q));

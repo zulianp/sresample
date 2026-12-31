@@ -466,6 +466,17 @@ int test_gap_inside() {
         for (ptrdiff_t i = 0; i < np; ++i) off = std::max(off, std::abs(gap[i] + 1.4 * p[i * 3] - 0.7));
         printf("height of slope %g: gap off the way to the plane by %g\n", q, off);
         SRESAMPLE_TEST_ASSERT(off < 1e-5);
+
+        // Next to the grid's side, off which the way ends.
+        for (ptrdiff_t i = 0; i < np; ++i) {
+            p[i * 3]     = 0.2 * i * step;
+            p[i * 3 + 1] = 0.95;
+        }
+        sample_points(height, np, p.data(), gap.data(), normals.ptr(), nullptr);
+        off = 0;
+        for (ptrdiff_t i = 0; i < np; ++i) off = std::max(off, std::abs(gap[i] + 0.6 * p[i * 3] + 0.06));
+        printf("height of slope %g, by the side: gap off the way to the plane by %g\n", q, off);
+        SRESAMPLE_TEST_ASSERT(off < 1e-5);
     }
     return 0;
 }
